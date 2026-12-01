@@ -2,7 +2,7 @@
 
 A Solana payment widget for accepting crypto payments on any website.
 
-## 🚀 Quick Start
+##  Quick Start
 
 ```bash
 # Clone repository
@@ -51,7 +51,7 @@ import { BlewWalletProvider, BlewWidget } from '@blew/widget'
 
 In a host application that already has Wallet Adapter configured, mount `BlewWidget` under the host's existing `ConnectionProvider` and `WalletProvider` instead of adding a second provider tree. The `apiBase` prop selects the payment API. The client first prepares the merchant recipient, signs the SOL transfer, then submits the signature; the server stores it as pending and confirmation is handled separately.
 
-## 📁 Project Structure
+##  Project Structure
 
 ```
 blew/
@@ -74,7 +74,7 @@ npm run db:studio        # Open Prisma Studio
 npm run clean            # Clean all build files
 ```
 
-## 📚 Documentation
+##  Documentation
 
 See [solFlow/00_MAIN_INDEX.md](solFlow/00_MAIN_INDEX.md) for complete guide.
 
