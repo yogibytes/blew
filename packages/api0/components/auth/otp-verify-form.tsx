@@ -75,7 +75,11 @@ export function OtpVerifyForm({ purpose, onSuccess, onBack, verifyEndpoint, onRe
       if (onResend) await onResend()
       else {
         const response = await fetch('/api/auth/otp/resend', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ purpose }) })
-        if (!response.ok) throw new Error('resend')
+        if (!response.ok) {
+          const retryAfter = Number(response.headers.get('retry-after'))
+          if (Number.isFinite(retryAfter) && retryAfter > 0) setSeconds(retryAfter)
+          throw new Error('resend')
+        }
       }
       setSeconds(60)
       setLocked(false)
@@ -84,7 +88,7 @@ export function OtpVerifyForm({ purpose, onSuccess, onBack, verifyEndpoint, onRe
   }
 
   return <form className="auth-stack" onSubmit={verify}>
-    <p className="auth-help">Enter the six-digit code sent to your email. For your security, we never reveal whether an email address has an account.</p>
+    <p className="auth-help">Enter the six-digit code sent to your email. If it doesn't arrive, check your spam folder and use Resend code. For your security, we never reveal whether an email address has an account.</p>
     <div className="auth-otp" role="group" aria-label="Six-digit verification code">
       {digits.map((digit, index) => <input key={index} ref={(node) => { inputs.current[index] = node }} aria-label={`Digit ${index + 1}`} inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'} pattern="[0-9]*" maxLength={1} value={digit} onChange={(event) => update(index, event.target.value)} onPaste={paste} onKeyDown={(event) => handleKey(event, index)} disabled={busy || locked} />)}
     </div>

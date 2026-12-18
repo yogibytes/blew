@@ -47,7 +47,7 @@ export function RegisterStage1Form({ siteKey, initialMode = 'register', initialS
 
   if (mode === 'kyc') return <KycWizard country={country} onboardingStep={step} initialMerchant={initialMerchant} />
   if (mode === 'verify') return <section className="auth-card" aria-labelledby="register-verify-title">
-    <p className="auth-kicker">Almost there</p><h1 className="auth-title" id="register-verify-title">Verify your email</h1><p className="auth-subtitle">We sent a six-digit code to the email you provided.</p>
+    <p className="auth-kicker">Almost there</p><h1 className="auth-title" id="register-verify-title">Verify your email</h1><p className="auth-subtitle">Check your email for a six-digit code. If it doesn't arrive, you can request another.</p>
     <OtpVerifyForm purpose="REGISTER_VERIFY" onBack={() => { setMode('register'); setPassword(''); setToken('') }} onSuccess={() => { setStep('STAGE_1_COMPLETE'); setMode('kyc') }} />
   </section>
 
