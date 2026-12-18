@@ -38,6 +38,24 @@ function progress(step: string): number {
   return ({ STAGE_1_COMPLETE: 0, KYC_PERSONAL: 1, KYC_BUSINESS: 2, KYC_BANKING: 3, COMPLETED: 4 } as Record<string, number>)[step] ?? -1
 }
 
+function isTransientDatabaseConnectionError(cause: unknown): boolean {
+  if (typeof cause !== 'object' || cause === null) return false
+  const error = cause as { code?: unknown; message?: unknown }
+  if (typeof error.code === 'string' && ['P1001', 'P1002', 'P1017', 'P2024'].includes(error.code)) return true
+  return typeof error.message === 'string'
+    && /kind:\s*Closed|connection.{0,80}(?:closed|lost|timed? out)|server.{0,40}closed the connection|can't reach database server/i.test(error.message)
+}
+
+async function withDatabaseConnectionRetry<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation()
+  } catch (cause) {
+    if (!isTransientDatabaseConnectionError(cause)) throw cause
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    return operation()
+  }
+}
+
 function decodeBase58(value: string): Buffer | null {
   if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(value)) return null
   let number = BigInt(0)
@@ -116,7 +134,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const onboardingStep = await db.$transaction(async (tx) => {
+    const onboardingStep = await withDatabaseConnectionRetry(() => db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${validated.user.id}::uuid FOR UPDATE`
       const user = await tx.user.findUnique({ where: { id: validated.user.id }, select: { emailVerifiedAt: true, onboardedAt: true, onboardingStep: true } })
       if (!user?.emailVerifiedAt || user.onboardedAt || progress(user.onboardingStep) < progress('KYC_BUSINESS') || user.onboardingStep === 'COMPLETED') {
@@ -151,7 +169,7 @@ export async function POST(request: Request): Promise<Response> {
       })
       await tx.user.update({ where: { id: validated.user.id }, data: { onboardingStep: nextStep } })
       return nextStep
-    })
+    }))
     return json({ onboardingStep })
   } catch (cause) {
     if (cause instanceof Error && cause.message === 'REGISTRATION_STATE_INVALID') {

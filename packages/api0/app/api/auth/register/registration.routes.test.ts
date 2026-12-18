@@ -371,6 +371,41 @@ describe('Stage 3 registration routes', () => {
     }))
   })
 
+  it('retries the banking transaction once after a transient database connection close', async () => {
+    mocks.requireSession.mockResolvedValue({
+      ...validSession,
+      user: { ...validSession.user, onboardingStep: 'KYC_BUSINESS' },
+    })
+    mocks.db.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: validSession.user.emailVerifiedAt,
+      onboardedAt: null,
+      onboardingStep: 'KYC_BUSINESS',
+    })
+    mocks.db.merchant.findUnique.mockResolvedValue({
+      fullName: 'Person Example',
+      residentialAddress: { street: '1 Main Street', city: 'Austin', state: 'TX', postalCode: '78701', country: 'US' },
+      mobile: '+14155552671',
+      businessName: 'Example Co',
+      businessCategory: 'Software',
+      workDescription: 'Online payments.',
+    })
+    mocks.db.$transaction.mockRejectedValueOnce(Object.assign(
+      new Error('Server has closed the connection.'),
+      { code: 'P1017' },
+    ))
+
+    const response = await updateBankingKyc(post({
+      payoutType: 'BANK',
+      accountHolder: 'Person Example',
+      accountNumber: '123456789',
+      routingCode: '021000021',
+    }))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ onboardingStep: 'KYC_BANKING' })
+    expect(mocks.db.$transaction).toHaveBeenCalledTimes(2)
+  })
+
   it('verifies a signed Solana wallet ownership message', async () => {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519')
     const publicKeyDer = publicKey.export({ format: 'der', type: 'spki' })
