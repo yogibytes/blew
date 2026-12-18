@@ -1,7 +1,7 @@
 import { db } from '../../../../../lib/db'
 import { hashPassword, generateSessionToken } from '../../../../../lib/auth/crypto'
 import { createSession, setSessionCookie } from '../../../../../lib/auth/session'
-import { issueOtp } from '../../../../../lib/auth/otp'
+import { activateOtp, issueOtp } from '../../../../../lib/auth/otp'
 import { consumeRateLimits, getClientIp, getClientIpBucket } from '../../../../../lib/auth/rate-limit'
 import { verifyTurnstile } from '../../../../../lib/auth/turnstile'
 import { sendOtpEmail, sendRegistrationAttemptAlert } from '../../../../../lib/auth/mailer'
@@ -108,9 +108,15 @@ export async function POST(request: Request): Promise<Response> {
       return registrationResponse()
     }
 
-    const challenge = await issueOtp(user.id, 'REGISTER_VERIFY')
+    const challenge = await issueOtp(user.id, 'REGISTER_VERIFY', new Date(), { deferActivation: true })
     await createSession(user.id, 'EMAIL_OTP', request.headers)
-    await sendOtpEmail(email, challenge.code).catch(() => undefined)
+    try {
+      await sendOtpEmail(email, challenge.code)
+    } catch {
+      console.error('[Registration OTP] Initial email delivery failed.')
+      return registrationResponse()
+    }
+    await activateOtp(user.id, 'REGISTER_VERIFY', challenge.challengeId, challenge.createdAt)
 
     return registrationResponse()
   } catch {

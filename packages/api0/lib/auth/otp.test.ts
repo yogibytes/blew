@@ -17,7 +17,7 @@ const { dbMock, txMock } = vi.hoisted(() => {
 
 vi.mock('../db', () => ({ db: dbMock }))
 
-import { OTP_COOLDOWN_MS, OTP_LIFETIME_MS, OTP_LOCKOUT_MS, OTP_MAX_ATTEMPTS, OtpCooldownError, OtpVerificationError, issueOtp, verifyOtp } from './otp'
+import { OTP_COOLDOWN_MS, OTP_LIFETIME_MS, OTP_LOCKOUT_MS, OTP_MAX_ATTEMPTS, OtpCooldownError, OtpVerificationError, activateOtp, issueOtp, verifyOtp } from './otp'
 
 const USER_ID = '8d316004-8cc6-42d4-8f73-1cf43b531205'
 const CHALLENGE_ID = 'a08e4c92-871c-4d04-aafc-8508f668acd2'
@@ -86,6 +86,44 @@ describe('OTP lifecycle', () => {
     txMock.otpChallenge.findFirst.mockResolvedValue({ createdAt: new Date(now.getTime() - OTP_COOLDOWN_MS + 9_000) })
     await expect(issueOtp(USER_ID, 'LOGIN', now)).rejects.toMatchObject({ name: 'OtpCooldownError', retryAfter: 9 })
     expect(txMock.otpChallenge.create).not.toHaveBeenCalled()
+  })
+
+  it('keeps the existing code active while a replacement email is pending', async () => {
+    const now = new Date('2026-12-15T12:00:00.000Z')
+    const result = await issueOtp(USER_ID, 'REGISTER_VERIFY', now, { deferActivation: true })
+    const created = txMock.otpChallenge.create.mock.calls[0][0].data
+
+    expect(created.id).toBe(result.challengeId)
+    expect(created.consumedAt).toEqual(now)
+    expect(txMock.otpChallenge.updateMany).not.toHaveBeenCalled()
+    expect(txMock.otpChallenge.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ userId: USER_ID, purpose: 'REGISTER_VERIFY', consumedAt: null }),
+    }))
+  })
+
+  it('activates the replacement code and consumes older active codes atomically', async () => {
+    const createdAt = new Date('2026-12-15T12:00:00.000Z')
+    const activatedAt = new Date('2026-12-15T12:00:01.000Z')
+    txMock.otpChallenge.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+
+    await activateOtp(USER_ID, 'REGISTER_VERIFY', CHALLENGE_ID, createdAt, activatedAt)
+
+    expect(txMock.otpChallenge.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { userId: USER_ID, purpose: 'REGISTER_VERIFY', id: { not: CHALLENGE_ID }, consumedAt: null },
+      data: { consumedAt: activatedAt },
+    })
+    expect(txMock.otpChallenge.updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: CHALLENGE_ID,
+        userId: USER_ID,
+        purpose: 'REGISTER_VERIFY',
+        consumedAt: createdAt,
+        expiresAt: { gt: activatedAt },
+      },
+      data: { consumedAt: null },
+    })
   })
 
   it('allows exactly one success across twenty concurrent correct-code verifications', async () => {

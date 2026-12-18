@@ -23,11 +23,14 @@ export class OtpVerificationError extends Error {
   }
 }
 
+type IssueOtpOptions = { deferActivation?: boolean }
+
 export async function issueOtp(
   userId: string,
   purpose: OtpPurpose,
   now = new Date(),
-): Promise<{ challengeId: string; code: string; expiresAt: Date }> {
+  options: IssueOtpOptions = {},
+): Promise<{ challengeId: string; code: string; expiresAt: Date; createdAt: Date }> {
   const challengeId = randomUUID()
   const code = generateOtp()
   const expiresAt = new Date(now.getTime() + OTP_LIFETIME_MS)
@@ -38,7 +41,12 @@ export async function issueOtp(
 
     const cutoff = new Date(now.getTime() - OTP_COOLDOWN_MS)
     const recent = await tx.otpChallenge.findFirst({
-      where: { userId, purpose, createdAt: { gt: cutoff } },
+      where: {
+        userId,
+        purpose,
+        createdAt: { gt: cutoff },
+        ...(options.deferActivation ? { consumedAt: null } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     })
@@ -47,16 +55,48 @@ export async function issueOtp(
       throw new OtpCooldownError(retryAfter)
     }
 
-    await tx.otpChallenge.updateMany({
-      where: { userId, purpose, consumedAt: null },
-      data: { consumedAt: now },
-    })
+    if (!options.deferActivation) {
+      await tx.otpChallenge.updateMany({
+        where: { userId, purpose, consumedAt: null },
+        data: { consumedAt: now },
+      })
+    }
     await tx.otpChallenge.create({
-      data: { id: challengeId, userId, purpose, codeHash, attempts: 0, expiresAt, createdAt: now },
+      data: {
+        id: challengeId,
+        userId,
+        purpose,
+        codeHash,
+        attempts: 0,
+        expiresAt,
+        createdAt: now,
+        consumedAt: options.deferActivation ? now : null,
+      },
     })
   })
 
-  return { challengeId, code, expiresAt }
+  return { challengeId, code, expiresAt, createdAt: now }
+}
+
+export async function activateOtp(
+  userId: string,
+  purpose: OtpPurpose,
+  challengeId: string,
+  createdAt: Date,
+  now = new Date(),
+): Promise<void> {
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`
+    await tx.otpChallenge.updateMany({
+      where: { userId, purpose, id: { not: challengeId }, consumedAt: null },
+      data: { consumedAt: now },
+    })
+    const activated = await tx.otpChallenge.updateMany({
+      where: { id: challengeId, userId, purpose, consumedAt: createdAt, expiresAt: { gt: now } },
+      data: { consumedAt: null },
+    })
+    if (activated.count !== 1) throw new Error('OTP challenge could not be activated.')
+  })
 }
 
 async function lockUserAfterFailures(userId: string, challengeId: string, now: Date): Promise<void> {

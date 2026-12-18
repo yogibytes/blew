@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
   rotateSession: vi.fn(),
   issueOtp: vi.fn(),
+  activateOtp: vi.fn(),
   verifyOtp: vi.fn(),
   consumeRateLimit: vi.fn(),
   consumeRateLimits: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock('../../../../lib/auth/otp', () => ({
   },
   OtpVerificationError: class OtpVerificationError extends Error {},
   issueOtp: mocks.issueOtp,
+  activateOtp: mocks.activateOtp,
   verifyOtp: mocks.verifyOtp,
 }))
 vi.mock('../../../../lib/auth/rate-limit', () => ({
@@ -145,7 +147,13 @@ beforeEach(() => {
   mocks.setSessionCookie.mockResolvedValue(undefined)
   mocks.requireSession.mockResolvedValue(validSession)
   mocks.rotateSession.mockResolvedValue({ id: 'rotated-session' })
-  mocks.issueOtp.mockResolvedValue({ challengeId: '22222222-2222-4222-8222-222222222222', code: '123456', expiresAt: new Date() })
+  mocks.issueOtp.mockResolvedValue({
+    challengeId: '22222222-2222-4222-8222-222222222222',
+    code: '123456',
+    expiresAt: new Date(),
+    createdAt: new Date(),
+  })
+  mocks.activateOtp.mockResolvedValue(undefined)
   mocks.verifyOtp.mockResolvedValue({ userId: validSession.user.id, purpose: 'REGISTER_VERIFY' })
   mocks.consumeRateLimit.mockResolvedValue({ allowed: true, retryAfter: 0 })
   mocks.consumeRateLimits.mockResolvedValue({ allowed: true, retryAfter: 0 })
@@ -175,6 +183,30 @@ describe('Stage 3 registration routes', () => {
     expect(mocks.hashPassword).toHaveBeenCalledTimes(2)
     expect(mocks.setSessionCookie).toHaveBeenCalledWith('decoy-session-token')
     expect(mocks.sendRegistrationAttemptAlert).toHaveBeenCalledWith('person@example.com')
+    expect(mocks.activateOtp).toHaveBeenCalledWith(
+      validSession.user.id,
+      'REGISTER_VERIFY',
+      '22222222-2222-4222-8222-222222222222',
+      expect.any(Date),
+    )
+  })
+
+  it('keeps registration responses generic when the initial OTP email fails', async () => {
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mocks.sendOtpEmail.mockRejectedValueOnce(new Error('provider unavailable'))
+
+    const response = await registerStage1(post({
+      email: 'person@example.com',
+      password: 'Long-Phrase-938!Blue',
+      country: 'US',
+      turnstileToken: 'valid-token',
+    }))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ status: 'verify_email' })
+    expect(mocks.activateOtp).not.toHaveBeenCalled()
+    expect(logError).toHaveBeenCalledWith('[Registration OTP] Initial email delivery failed.')
+    logError.mockRestore()
   })
 
   it('verifies a registration OTP and rotates the restricted session', async () => {
