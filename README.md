@@ -74,9 +74,6 @@ npm run db:studio        # Open Prisma Studio
 npm run clean            # Clean all build files
 ```
 
-##  Documentation
-
-See [solFlow/00_MAIN_INDEX.md](solFlow/00_MAIN_INDEX.md) for complete guide.
 
 ## 🔧 Tech Stack
 
