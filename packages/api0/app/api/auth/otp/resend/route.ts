@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 import { db } from '../../../../../lib/db'
 import { verifyTicket } from '../../../../../lib/auth/crypto'
 import { requireSession } from '../../../../../lib/auth/session'
-import { issueOtp, OtpCooldownError } from '../../../../../lib/auth/otp'
+import { activateOtp, issueOtp, OtpCooldownError } from '../../../../../lib/auth/otp'
 import { consumeRateLimits, getClientIp } from '../../../../../lib/auth/rate-limit'
 import { verifyTurnstile } from '../../../../../lib/auth/turnstile'
 import { sendOtpEmail } from '../../../../../lib/auth/mailer'
@@ -17,12 +17,19 @@ const LOGIN_CHALLENGE_COOKIE = 'blew_login_challenge'
 const GENERIC_RESEND_RESPONSE = { cooldownSeconds: 60 }
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
+class OtpEmailDeliveryError extends Error {
+  constructor() {
+    super('OTP email delivery failed.')
+    this.name = 'OtpEmailDeliveryError'
+  }
+}
+
 function json(body: unknown, status = 200, headers: HeadersInit = {}): Response {
   return Response.json(body, { status, headers: { ...NO_STORE, ...headers } })
 }
 
-function error(code: string, message: string, status: number): Response {
-  return json({ error: { code, message } }, status)
+function error(code: string, message: string, status: number, headers: HeadersInit = {}): Response {
+  return json({ error: { code, message } }, status, headers)
 }
 
 function hasTrustedOrigin(request: Request): boolean {
@@ -40,11 +47,14 @@ function hasTrustedOrigin(request: Request): boolean {
 async function resendForUser(user: { id: string; email: string; emailVerifiedAt: Date | null }, purpose: 'LOGIN' | 'REGISTER_VERIFY'): Promise<void> {
   if (purpose === 'REGISTER_VERIFY' && user.emailVerifiedAt) return
   if (purpose === 'LOGIN' && !user.emailVerifiedAt) return
+  const challenge = await issueOtp(user.id, purpose, new Date(), { deferActivation: purpose === 'REGISTER_VERIFY' })
   try {
-    const challenge = await issueOtp(user.id, purpose)
-    await sendOtpEmail(user.email, challenge.code).catch(() => undefined)
-  } catch (cause) {
-    if (!(cause instanceof OtpCooldownError)) throw cause
+    await sendOtpEmail(user.email, challenge.code)
+  } catch {
+    throw new OtpEmailDeliveryError()
+  }
+  if (purpose === 'REGISTER_VERIFY') {
+    await activateOtp(user.id, purpose, challenge.challengeId, challenge.createdAt)
   }
 }
 
@@ -101,9 +111,38 @@ export async function POST(request: Request): Promise<Response> {
       { name: 'otpResendEmailPerMinute', identifier: rateId },
       { name: 'otpResendEmailPerHour', identifier: rateId },
     ])
-    if (!limits.allowed) return json(GENERIC_RESEND_RESPONSE)
+    if (!limits.allowed) {
+      if (parsed.data.purpose === 'REGISTER_VERIFY') {
+        return error('RATE_LIMITED', 'Please wait before requesting another code.', 429, {
+          'Retry-After': String(limits.retryAfter),
+        })
+      }
+      return json(GENERIC_RESEND_RESPONSE)
+    }
 
-    if (user) await resendForUser(user, parsed.data.purpose)
+    if (user) {
+      try {
+        await resendForUser(user, parsed.data.purpose)
+      } catch (cause) {
+        if (parsed.data.purpose === 'REGISTER_VERIFY') {
+          if (cause instanceof OtpCooldownError) {
+            return error('RATE_LIMITED', 'Please wait before requesting another code.', 429, {
+              'Retry-After': String(cause.retryAfter),
+            })
+          }
+          if (cause instanceof OtpEmailDeliveryError) {
+            console.error('[Registration OTP] Resend email delivery failed.')
+            return error('EMAIL_DELIVERY_UNAVAILABLE', 'A new code could not be sent. Please try again later.', 503, {
+              'Retry-After': '60',
+            })
+          }
+          console.error('[Registration OTP] Resend activation failed.')
+          return error('OTP_RESEND_UNAVAILABLE', 'A new code could not be activated. Please try again later.', 503, {
+            'Retry-After': '60',
+          })
+        }
+      }
+    }
     return json(GENERIC_RESEND_RESPONSE)
   } catch {
     // Return the same response for valid and decoy login challenges.

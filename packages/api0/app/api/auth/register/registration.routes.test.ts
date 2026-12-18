@@ -461,4 +461,48 @@ describe('Stage 3 registration routes', () => {
     expect(mocks.sendOtpEmail).not.toHaveBeenCalled()
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
+
+  it('activates a registration code only after the email send succeeds', async () => {
+    mocks.requireSession.mockResolvedValue({
+      ...validSession,
+      user: { ...validSession.user, emailVerifiedAt: null },
+    })
+
+    const response = await resendOtp(post({ purpose: 'REGISTER_VERIFY' }))
+
+    expect(response.status).toBe(200)
+    expect(mocks.issueOtp).toHaveBeenCalledWith(
+      validSession.user.id,
+      'REGISTER_VERIFY',
+      expect.any(Date),
+      { deferActivation: true },
+    )
+    expect(mocks.sendOtpEmail).toHaveBeenCalledWith('person@example.com', '123456')
+    expect(mocks.activateOtp).toHaveBeenCalledWith(
+      validSession.user.id,
+      'REGISTER_VERIFY',
+      '22222222-2222-4222-8222-222222222222',
+      expect.any(Date),
+    )
+  })
+
+  it('reports registration email failure without activating the replacement code', async () => {
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mocks.requireSession.mockResolvedValue({
+      ...validSession,
+      user: { ...validSession.user, emailVerifiedAt: null },
+    })
+    mocks.sendOtpEmail.mockRejectedValue(new Error('provider unavailable'))
+
+    const response = await resendOtp(post({ purpose: 'REGISTER_VERIFY' }))
+
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({
+      error: { code: 'EMAIL_DELIVERY_UNAVAILABLE' },
+    })
+    expect(response.headers.get('retry-after')).toBe('60')
+    expect(mocks.activateOtp).not.toHaveBeenCalled()
+    expect(logError).toHaveBeenCalledWith('[Registration OTP] Resend email delivery failed.')
+    logError.mockRestore()
+  })
 })

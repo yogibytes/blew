@@ -65,7 +65,7 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const challenge = await db.otpChallenge.findFirst({
-      where: { userId: validated.user.id, purpose: 'REGISTER_VERIFY' },
+      where: { userId: validated.user.id, purpose: 'REGISTER_VERIFY', consumedAt: null },
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     })
