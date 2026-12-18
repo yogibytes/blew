@@ -7,6 +7,85 @@ datasource db {
   url      = env("DB_URL")
 }
 
+model User {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email           String         @unique @db.VarChar(254)
+  passwordHash    String
+  country         String         @db.Char(2)
+  emailVerifiedAt DateTime?
+  onboardingStep  OnboardingStep @default(STAGE_1_COMPLETE)
+  onboardedAt     DateTime?
+  lockedUntil     DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  merchant        Merchant?
+  otpChallenges   OtpChallenge[]
+  sessions        Session[]
+}
+
+model Merchant {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                  String    @unique @db.Uuid
+  fullName                String?   @db.VarChar(160)
+  residentialAddress      Json?
+  mobile                  String?   @db.VarChar(16)
+  businessName            String?   @db.VarChar(180)
+  businessCategory        String?   @db.VarChar(100)
+  workDescription         String?   @db.VarChar(2000)
+  payoutAccountDetails    String?
+  pendingPayoutDetails    String?
+  payoutChangeEffectiveAt DateTime?
+  kycStatus               KycStatus @default(PENDING)
+  apiKeys                 ApiKey[]
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model OtpChallenge {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String     @db.Uuid
+  purpose    OtpPurpose
+  codeHash   String     @db.Char(64)
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, consumedAt])
+}
+
+model ApiKey {
+  id          String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchantId  String            @db.Uuid
+  name        String            @db.VarChar(80)
+  prefix      String            @db.VarChar(24)
+  keyHash     String            @unique @db.Char(64)
+  environment ApiKeyEnvironment
+  scopes      String[]          @default([])
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime          @default(now())
+  merchant    Merchant          @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId])
+}
+
+model Session {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String     @db.Uuid
+  tokenHash    String     @unique @db.Char(64)
+  authMethod   AuthMethod
+  userAgent    String?    @db.VarChar(512)
+  ipAddress    String?    @db.VarChar(45)
+  lastStepUpAt DateTime?
+  lastActiveAt DateTime   @default(now())
+  expiresAt    DateTime
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
 enum OnboardingStep {
   STAGE_1_COMPLETE
   KYC_PERSONAL
@@ -35,84 +114,4 @@ enum ApiKeyEnvironment {
 enum AuthMethod {
   EMAIL_OTP
   API_KEY
-}
-
-model User {
-  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email           String         @unique @db.VarChar(254)
-  passwordHash    String         @db.Text
-  country         String         @db.Char(2)
-  emailVerifiedAt DateTime?      @db.Timestamp(3)
-  onboardingStep  OnboardingStep @default(STAGE_1_COMPLETE)
-  onboardedAt     DateTime?      @db.Timestamp(3)
-  lockedUntil     DateTime?      @db.Timestamp(3)
-  createdAt       DateTime       @default(now()) @db.Timestamp(3)
-  updatedAt       DateTime       @updatedAt @db.Timestamp(3)
-  merchant        Merchant?
-  otpChallenges   OtpChallenge[]
-  sessions        Session[]
-}
-
-// KYC details are nullable while the merchant moves through the staged wizard.
-model Merchant {
-  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId                  String    @unique @db.Uuid
-  fullName                String?   @db.VarChar(160)
-  residentialAddress      Json?     @db.JsonB
-  mobile                  String?   @db.VarChar(16)
-  businessName            String?   @db.VarChar(180)
-  businessCategory        String?   @db.VarChar(100)
-  workDescription         String?   @db.VarChar(2000)
-  payoutAccountDetails    String?   @db.Text
-  pendingPayoutDetails    String?   @db.Text
-  payoutChangeEffectiveAt DateTime? @db.Timestamp(3)
-  kycStatus               KycStatus @default(PENDING)
-  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  apiKeys                 ApiKey[]
-}
-
-model OtpChallenge {
-  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId     String     @db.Uuid
-  purpose    OtpPurpose
-  codeHash   String     @db.Char(64)
-  attempts   Int        @default(0)
-  expiresAt  DateTime   @db.Timestamp(3)
-  consumedAt DateTime?  @db.Timestamp(3)
-  createdAt  DateTime   @default(now()) @db.Timestamp(3)
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@index([userId, purpose, consumedAt])
-}
-
-model ApiKey {
-  id          String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  merchantId  String            @db.Uuid
-  name        String            @db.VarChar(80)
-  prefix      String            @db.VarChar(24)
-  keyHash     String            @unique @db.Char(64)
-  environment ApiKeyEnvironment
-  scopes      String[]          @default([])
-  lastUsedAt  DateTime?         @db.Timestamp(3)
-  revokedAt   DateTime?         @db.Timestamp(3)
-  createdAt   DateTime          @default(now()) @db.Timestamp(3)
-  merchant    Merchant          @relation(fields: [merchantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@index([merchantId])
-}
-
-model Session {
-  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId       String     @db.Uuid
-  tokenHash    String     @unique @db.Char(64)
-  authMethod   AuthMethod
-  userAgent    String?    @db.VarChar(512)
-  ipAddress    String?    @db.VarChar(45)
-  lastStepUpAt DateTime?  @db.Timestamp(3)
-  lastActiveAt DateTime   @default(now()) @db.Timestamp(3)
-  expiresAt    DateTime   @db.Timestamp(3)
-  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@index([userId])
-  @@index([expiresAt])
 }
