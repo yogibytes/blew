@@ -122,6 +122,7 @@
 /* Shared marketing page visual system */
 .marketing-site { position:relative; isolation:isolate; height:100svh; min-height:100svh; overflow-x:hidden; overflow-y:auto; background:#000; }
 .marketing-site .site-header { min-height:116px; padding-top:24px; padding-bottom:24px; }
+.marketing-site .blew-brand-wordmark { display:block; color:var(--white); font-family:var(--font-quicksand),sans-serif; font-size:28px; font-weight:500; line-height:1.1; letter-spacing:.32em; text-transform:none; white-space:nowrap; }
 
 .marketing-hero { padding:clamp(56px,8vh,88px) 0 64px; }
 .marketing-eyebrow,.section-heading h2,.content-card h3,.plan-card h3,.marketing-steps h3,.marketing-timeline h3,.marketing-faq summary,.marketing-definitions dt,.marketing-table th,.docs-nav-group h2,.docs-toc h2,.marketing-section h3,.built-on-solana h2,.built-on-solana h3,.security-panel h3 { font-family:var(--font-heading),sans-serif; }
