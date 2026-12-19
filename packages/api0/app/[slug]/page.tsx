@@ -1,19 +1,42 @@
 import Link from 'next/link'
+import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { ArrowLeft, ArrowUpRight } from 'lucide-react'
+import { BlewWordmark } from '@/components/blew-wordmark'
+import { MarketingPage } from '@/components/marketing-page'
+import { cms } from '@/lib/cms'
 
 const content: Record<string, { title: string; intro: string; body: string[] }> = {
-  product: { title: 'Crypto payments\nbuilt for the real world.', intro: 'Accept SOL and USDC with a checkout that feels native to your product.', body: ['A focused payment layer for teams that want crypto rails without crypto friction.', 'Create payment links, settle transactions, and keep your customer experience familiar.'] },
-  developers: { title: 'Ship your first\ncrypto checkout.', intro: 'A small, predictable SDK designed for developers.', body: ['const payment = await blew.payments.create({', '  amount: 49, currency: “USDC”,', '  successUrl: “/success”', '})'] },
-  pricing: { title: 'Simple pricing.\nRoom to grow.', intro: 'Prototype plans for every stage of building.', body: ['Starter       $0 / month', 'Pro           1% per transaction', 'Enterprise    Let’s talk'] },
-  security: { title: 'Security without\nthe theater.', intro: 'Clear boundaries, careful defaults, and infrastructure designed to stay out of your way.', body: ['We do not invent certifications or make claims we cannot support. Every integration is built around least privilege and auditable events.'] },
-  company: { title: 'Payments should\nfeel lighter.', intro: 'Blew is a small team building better crypto infrastructure.', body: ['We believe the best financial tools are quiet, fast, and understandable. Metrics on this page are prototype data.'] },
-  docs: { title: 'Documentation', intro: 'Everything you need to accept SOL and USDC.', body: ['Getting started', 'Install the SDK, create a project, and generate your first payment in minutes.', 'Reference', 'Explore the API surface and webhook events.'] },
   dashboard: { title: 'Dashboard', intro: 'Your payment activity at a glance.', body: ['Volume                 $24,820', 'Successful payments     184', 'Conversion              72.4%', 'These are prototype analytics.'] },
   'get-started': { title: 'Get started\nwith Blew.', intro: 'A four-step path from zero to your first payment.', body: ['01  Create account', '02  Get API key', '03  Install SDK', '04  Create payment'] },
 }
 
+export const dynamicParams = false
+
+export async function generateStaticParams() {
+  const pages = await cms.getEntries('pages')
+  return [
+    ...pages.filter((page) => page.data.status === 'published').map((page) => ({ slug: page.slug })),
+    { slug: 'dashboard' },
+    { slug: 'get-started' },
+  ]
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params
+  const entry = await cms.getEntry('pages', slug)
+  if (entry?.data.status === 'published') {
+    return { title: `${entry.data.title} — Blew`, description: entry.data.description ?? entry.data.subtitle }
+  }
+  const legacy = content[slug]
+  return legacy ? { title: `${legacy.title.replaceAll('\n', ' ')} — Blew`, description: legacy.intro } : {}
+}
+
 export default async function RoutePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
-  const page = content[slug] ?? content.docs
-  return <main className="inner-page"><header className="inner-header"><Link href="/" className="inner-brand">Blew <span>☆</span></Link><Link href="/" className="back-link"><ArrowLeft /> Back home</Link></header><section className="inner-content"><p className="eyebrow">BLEW / {slug.toUpperCase()}</p><h1>{page.title.split('\n').map((line) => <span key={line}>{line}</span>)}</h1><p className="inner-intro">{page.intro}</p><div className="inner-body">{page.body.map((line) => <p key={line}>{line}</p>)}</div><Link href="/get-started" className="inner-cta">Start building <ArrowUpRight /></Link></section><footer className="inner-footer">© {new Date().getFullYear()} Blew. All rights reserved.</footer></main>
+  const entry = await cms.getEntry('pages', slug)
+  if (entry?.data.status === 'published') return <MarketingPage page={entry.data} slug={slug} />
+  if (!content[slug]) notFound()
+  const page = content[slug]
+  return <main className="inner-page"><header className="inner-header"><BlewWordmark /><Link href="/" className="back-link"><ArrowLeft /> Back home</Link></header><section className="inner-content"><p className="eyebrow">BLEW / {slug.toUpperCase()}</p><h1>{page.title.split('\n').map((line) => <span key={line}>{line}</span>)}</h1><p className="inner-intro">{page.intro}</p><div className="inner-body">{page.body.map((line) => <p key={line}>{line}</p>)}</div><Link href="/get-started" className="inner-cta">Start building <ArrowUpRight /></Link></section><footer className="inner-footer">© {new Date().getFullYear()} Blew. All rights reserved.</footer></main>
 }
