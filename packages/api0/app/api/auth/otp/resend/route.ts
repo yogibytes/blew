@@ -1,19 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { db } from '../../../../../lib/db'
-import { verifyTicket } from '../../../../../lib/auth/crypto'
+import { signTicket, verifyTicket } from '../../../../../lib/auth/crypto'
 import { requireSession } from '../../../../../lib/auth/session'
-import { activateOtp, issueOtp, OtpCooldownError } from '../../../../../lib/auth/otp'
+import { activateOtp, invalidateActiveOtp, issueOtp, OtpCooldownError } from '../../../../../lib/auth/otp'
 import { consumeRateLimits, getClientIp } from '../../../../../lib/auth/rate-limit'
 import { verifyTurnstile } from '../../../../../lib/auth/turnstile'
 import { sendOtpEmail } from '../../../../../lib/auth/mailer'
 import { otpResendSchema } from '../../../../../lib/validations/auth.schema'
+import { LOGIN_CHALLENGE_COOKIE, LOGIN_CHALLENGE_LIFETIME_SECONDS } from '../../login/credentials/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
-const LOGIN_CHALLENGE_COOKIE = 'blew_login_challenge'
 const GENERIC_RESEND_RESPONSE = { cooldownSeconds: 60 }
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -44,18 +44,20 @@ function hasTrustedOrigin(request: Request): boolean {
   }
 }
 
-async function resendForUser(user: { id: string; email: string; emailVerifiedAt: Date | null }, purpose: 'LOGIN' | 'REGISTER_VERIFY'): Promise<void> {
-  if (purpose === 'REGISTER_VERIFY' && user.emailVerifiedAt) return
-  if (purpose === 'LOGIN' && !user.emailVerifiedAt) return
+async function resendForUser(user: { id: string; email: string; emailVerifiedAt: Date | null }, purpose: 'LOGIN' | 'REGISTER_VERIFY'): Promise<string | null> {
+  if (purpose === 'REGISTER_VERIFY' && user.emailVerifiedAt) return null
+  if (purpose === 'LOGIN' && !user.emailVerifiedAt) return null
   const challenge = await issueOtp(user.id, purpose, new Date(), { deferActivation: purpose === 'REGISTER_VERIFY' })
   try {
     await sendOtpEmail(user.email, challenge.code)
   } catch {
+    if (purpose === 'LOGIN') await invalidateActiveOtp(challenge.challengeId, user.id, purpose)
     throw new OtpEmailDeliveryError()
   }
   if (purpose === 'REGISTER_VERIFY') {
     await activateOtp(user.id, purpose, challenge.challengeId, challenge.createdAt)
   }
+  return challenge.challengeId
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -122,20 +124,39 @@ export async function POST(request: Request): Promise<Response> {
 
     if (user) {
       try {
-        await resendForUser(user, parsed.data.purpose)
+        const challengeId = await resendForUser(user, parsed.data.purpose)
+        if (parsed.data.purpose === 'LOGIN' && challengeId) {
+          const jar = await cookies()
+          const ticket = signTicket({
+            purpose: 'LOGIN',
+            userId: user.id,
+            challengeId,
+            decoy: false,
+          }, LOGIN_CHALLENGE_LIFETIME_SECONDS)
+          jar.set(LOGIN_CHALLENGE_COOKIE, ticket, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            path: '/',
+            maxAge: LOGIN_CHALLENGE_LIFETIME_SECONDS,
+          })
+        }
       } catch (cause) {
-        if (parsed.data.purpose === 'REGISTER_VERIFY') {
-          if (cause instanceof OtpCooldownError) {
+        if (cause instanceof OtpCooldownError) {
+          if (parsed.data.purpose === 'REGISTER_VERIFY') {
             return error('RATE_LIMITED', 'Please wait before requesting another code.', 429, {
               'Retry-After': String(cause.retryAfter),
             })
           }
-          if (cause instanceof OtpEmailDeliveryError) {
-            console.error('[Registration OTP] Resend email delivery failed.')
-            return error('EMAIL_DELIVERY_UNAVAILABLE', 'A new code could not be sent. Please try again later.', 503, {
-              'Retry-After': '60',
-            })
-          }
+          return json(GENERIC_RESEND_RESPONSE)
+        }
+        if (cause instanceof OtpEmailDeliveryError) {
+          console.error(`[${parsed.data.purpose === 'LOGIN' ? 'Login' : 'Registration'} OTP] Resend email delivery failed.`)
+          return error('EMAIL_DELIVERY_UNAVAILABLE', 'A new code could not be sent. Please try again later.', 503, {
+            'Retry-After': '60',
+          })
+        }
+        if (parsed.data.purpose === 'REGISTER_VERIFY') {
           console.error('[Registration OTP] Resend activation failed.')
           return error('OTP_RESEND_UNAVAILABLE', 'A new code could not be activated. Please try again later.', 503, {
             'Retry-After': '60',

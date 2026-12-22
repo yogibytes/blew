@@ -71,13 +71,18 @@ async function sendEmail(message: EmailMessage): Promise<void> {
 export async function sendOtpEmail(to: string, code: string): Promise<void> {
   if (!/^\d{6}$/.test(code)) throw new TypeError('OTP email code is invalid.')
   const email = normalizeEmail(to)
-  await sendEmail({
-    to: email,
-    subject: 'Your Blew verification code',
-    text: `Your Blew verification code is ${safeText(code)}. It expires in 10 minutes.`,
-    html: `<p>Your Blew verification code is <strong>${escapeHtml(code)}</strong>.</p><p>It expires in 10 minutes.</p>`,
-    developmentOtp: code,
-  })
+  try {
+    await sendEmail({
+      to: email,
+      subject: 'Your Blew verification code',
+      text: `Your Blew verification code is ${safeText(code)}. It expires in 10 minutes.`,
+      html: `<p>Your Blew verification code is <strong>${escapeHtml(code)}</strong>.</p><p>It expires in 10 minutes.</p>`,
+      developmentOtp: code,
+    })
+  } catch (cause) {
+    if (process.env.NODE_ENV !== 'development') throw cause
+    console.info(`[Blew development OTP] ${code}`)
+  }
 }
 
 export async function sendNewDeviceLoginAlert(input: {

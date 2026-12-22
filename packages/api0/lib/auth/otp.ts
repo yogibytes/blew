@@ -99,6 +99,13 @@ export async function activateOtp(
   })
 }
 
+export async function invalidateActiveOtp(challengeId: string, userId: string, purpose: OtpPurpose, now = new Date()): Promise<void> {
+  await db.otpChallenge.updateMany({
+    where: { id: challengeId, userId, purpose, consumedAt: null },
+    data: { consumedAt: now },
+  })
+}
+
 async function lockUserAfterFailures(userId: string, challengeId: string, now: Date): Promise<void> {
   const lockedUntil = new Date(now.getTime() + OTP_LOCKOUT_MS)
   await db.$transaction(async (tx) => {

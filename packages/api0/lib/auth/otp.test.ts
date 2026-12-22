@@ -17,7 +17,7 @@ const { dbMock, txMock } = vi.hoisted(() => {
 
 vi.mock('../db', () => ({ db: dbMock }))
 
-import { OTP_COOLDOWN_MS, OTP_LIFETIME_MS, OTP_LOCKOUT_MS, OTP_MAX_ATTEMPTS, OtpCooldownError, OtpVerificationError, activateOtp, issueOtp, verifyOtp } from './otp'
+import { OTP_COOLDOWN_MS, OTP_LIFETIME_MS, OTP_LOCKOUT_MS, OTP_MAX_ATTEMPTS, OtpCooldownError, OtpVerificationError, activateOtp, invalidateActiveOtp, issueOtp, verifyOtp } from './otp'
 
 const USER_ID = '8d316004-8cc6-42d4-8f73-1cf43b531205'
 const CHALLENGE_ID = 'a08e4c92-871c-4d04-aafc-8508f668acd2'
@@ -123,6 +123,17 @@ describe('OTP lifecycle', () => {
         expiresAt: { gt: activatedAt },
       },
       data: { consumedAt: null },
+    })
+  })
+
+  it('invalidates an undelivered active OTP for its account and purpose', async () => {
+    const now = new Date('2026-12-15T12:00:00.000Z')
+
+    await invalidateActiveOtp(CHALLENGE_ID, USER_ID, 'LOGIN', now)
+
+    expect(dbMock.otpChallenge.updateMany).toHaveBeenCalledWith({
+      where: { id: CHALLENGE_ID, userId: USER_ID, purpose: 'LOGIN', consumedAt: null },
+      data: { consumedAt: now },
     })
   })
 

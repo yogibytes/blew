@@ -34,7 +34,11 @@ export function LoginTabs({ siteKey }: { siteKey: string }) {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        setError(response.status === 429 ? 'Too many attempts. Please wait before trying again.' : tab === 'email' ? 'Invalid email or password.' : 'Invalid or expired API key.')
+        setError(response.status === 429
+          ? 'Too many attempts. Please wait before trying again.'
+          : response.status === 503 && tab === 'email'
+            ? 'Email verification is temporarily unavailable. Please try again later.'
+            : tab === 'email' ? 'Invalid email or password.' : 'Invalid or expired API key.')
         setToken('')
         return
       }
