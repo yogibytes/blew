@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default async function MerchantDashboardLayout({ children }: { children: ReactNode }) {
   let validated: Awaited<ReturnType<typeof requireSession>>
   try {
-    validated = await requireSession()
+    validated = await requireSession({ refreshCookie: false })
   } catch (cause) {
     if (cause instanceof AuthError) {
       if (cause.code === 'UNAUTHENTICATED') redirect('/login?callbackUrl=%2Fmerchantdashboard')

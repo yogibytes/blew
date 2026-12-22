@@ -25,7 +25,7 @@ function resolveMode(candidate: unknown, verified: boolean): MerchantMode {
 }
 
 async function requireMerchant() {
-  const validated = await requireSession({ requireOnboarded: true })
+  const validated = await requireSession({ requireOnboarded: true, refreshCookie: false })
   if (!validated.merchant) throw new AuthError('ONBOARDING_REQUIRED', 403)
   return validated
 }

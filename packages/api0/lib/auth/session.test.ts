@@ -17,7 +17,7 @@ const { dbMock, cookieJar, headerBag } = vi.hoisted(() => ({
 vi.mock('../db', () => ({ db: dbMock }))
 vi.mock('next/headers', () => ({ cookies: async () => cookieJar, headers: async () => headerBag }))
 
-import { AuthError, ABSOLUTE_SESSION_MS, IDLE_SESSION_MS, STEP_UP_WINDOW_MS, assertFreshStepUp, clearSessionCookie, createSession, getSessionCookieName, isSessionExpired, requireSession, revokeAll } from './session'
+import { AuthError, ABSOLUTE_SESSION_MS, IDLE_SESSION_MS, STEP_UP_WINDOW_MS, assertFreshStepUp, clearSessionCookie, createSession, getSessionCookieName, isSessionExpired, requireSession, revokeAll, validateSession } from './session'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -68,6 +68,36 @@ describe('session lifecycle', () => {
       user: { id: 'user-id', emailVerifiedAt: now, onboardedAt: now, merchant: null },
     })
     await expect(requireSession()).rejects.toMatchObject({ code: 'API_KEY_READ_ONLY', status: 403 })
+  })
+
+  it('validates a session without mutating cookies during server rendering', async () => {
+    const now = new Date()
+    cookieJar.get.mockReturnValue({ value: 'opaque-session-token' })
+    const record = {
+      id: 'session-id', userId: 'user-id', tokenHash: 'a'.repeat(64), authMethod: 'EMAIL_OTP',
+      userAgent: null, ipAddress: null, lastStepUpAt: null, lastActiveAt: now,
+      expiresAt: new Date(now.getTime() + ABSOLUTE_SESSION_MS),
+      user: { id: 'user-id', emailVerifiedAt: now, onboardedAt: now, merchant: null },
+    }
+    dbMock.session.findUnique.mockResolvedValue(record)
+
+    await expect(validateSession(undefined, { refreshCookie: false })).resolves.toMatchObject({ session: record, user: record.user })
+    expect(cookieJar.set).not.toHaveBeenCalled()
+    expect(cookieJar.delete).not.toHaveBeenCalled()
+  })
+
+  it('does not clear an expired session cookie during server rendering', async () => {
+    const now = new Date()
+    cookieJar.get.mockReturnValue({ value: 'opaque-session-token' })
+    dbMock.session.findUnique.mockResolvedValue({
+      id: 'session-id', tokenHash: 'a'.repeat(64), lastActiveAt: new Date(now.getTime() - IDLE_SESSION_MS),
+      expiresAt: new Date(now.getTime() + ABSOLUTE_SESSION_MS),
+    })
+    dbMock.session.deleteMany.mockResolvedValue({ count: 1 })
+
+    await expect(validateSession(undefined, { refreshCookie: false })).resolves.toBeNull()
+    expect(cookieJar.set).not.toHaveBeenCalled()
+    expect(dbMock.session.deleteMany).toHaveBeenCalledOnce()
   })
 
   it('expires step-up at exactly five minutes', () => {
