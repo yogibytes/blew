@@ -8,6 +8,7 @@ type EmailMessage = {
   subject: string
   text: string
   html: string
+  developmentOtp?: string
 }
 
 function escapeHtml(value: string): string {
@@ -31,7 +32,8 @@ async function sendEmail(message: EmailMessage): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) {
     if (process.env.NODE_ENV === 'development') {
-      console.info('[Blew development email suppressed]')
+      if (message.developmentOtp) console.info(`[Blew development OTP] ${message.developmentOtp}`)
+      else console.info('[Blew development email suppressed]')
       return
     }
     throw new Error('Email delivery is unavailable.')
@@ -75,11 +77,12 @@ export async function sendOtpEmail(to: string, code: string): Promise<void> {
       subject: 'Your Blew verification code',
       text: `Your Blew verification code is ${safeText(code)}. It expires in 10 minutes.`,
       html: `<p>Your Blew verification code is <strong>${escapeHtml(code)}</strong>.</p><p>It expires in 10 minutes.</p>`,
+      developmentOtp: code,
     })
   } catch (cause) {
     if (process.env.NODE_ENV !== 'development') throw cause
+    console.info(`[Blew development OTP] ${code}`)
   }
-  if (process.env.NODE_ENV === 'development') console.info(`[Blew development OTP] ${code}`);
 }
 
 export async function sendNewDeviceLoginAlert(input: {
