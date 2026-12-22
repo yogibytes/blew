@@ -12,6 +12,8 @@ export const RATE_LIMITS = {
   otpResendEmailPerHour: { limit: 5, windowSeconds: 60 * 60 },
   apiKeyLoginIp: { limit: 10, windowSeconds: 10 * 60 },
   stepUpUser: { limit: 5, windowSeconds: 10 * 60 },
+  merchantRead: { limit: 120, windowSeconds: 60 },
+  merchantMutation: { limit: 20, windowSeconds: 60 },
 } as const
 
 export type RateLimitName = keyof typeof RATE_LIMITS
