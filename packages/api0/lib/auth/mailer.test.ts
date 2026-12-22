@@ -63,6 +63,28 @@ describe('Resend mailer', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('does not log the OTP in development when email delivery succeeds', async () => {
+    configureResend()
+    vi.stubEnv('NODE_ENV', 'development')
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })))
+
+    await sendOtpEmail('person@example.com', '123456')
+    await sendOtpEmail('person@example.com', '654321')
+
+    expect(info).not.toHaveBeenCalled()
+  })
+
+  it('logs a development OTP when configured email delivery fails', async () => {
+    configureResend()
+    vi.stubEnv('NODE_ENV', 'development')
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })))
+
+    await expect(sendOtpEmail('person@example.com', '654321')).resolves.toBeUndefined()
+    expect(info).toHaveBeenCalledWith('[Blew development OTP] 654321')
+  })
+
   it('fails closed outside development when Resend is not configured', async () => {
     vi.stubEnv('RESEND_API_KEY', '')
     vi.stubEnv('NODE_ENV', 'production')

@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { db } from '../../../../../lib/db'
 import { hashPassword, signTicket, verifyPassword } from '../../../../../lib/auth/crypto'
-import { issueOtp, OtpCooldownError } from '../../../../../lib/auth/otp'
+import { invalidateActiveOtp, issueOtp, OtpCooldownError } from '../../../../../lib/auth/otp'
 import { consumeRateLimits, getClientIp, getClientIpBucket } from '../../../../../lib/auth/rate-limit'
 import { verifyTurnstile } from '../../../../../lib/auth/turnstile'
 import { sendOtpEmail } from '../../../../../lib/auth/mailer'
@@ -12,7 +12,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export const LOGIN_CHALLENGE_COOKIE = 'blew_login_challenge'
-const CHALLENGE_LIFETIME_SECONDS = 600
+export const LOGIN_CHALLENGE_LIFETIME_SECONDS = 600
 const DUMMY_PASSWORD_HASH = hashPassword('blew-dummy-login-password-that-is-never-used')
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
@@ -73,7 +73,13 @@ export async function POST(request: Request): Promise<Response> {
       try {
         const challenge = await issueOtp(user.id, 'LOGIN')
         challengeId = challenge.challengeId
-        await sendOtpEmail(user.email, challenge.code).catch(() => undefined)
+        try {
+          await sendOtpEmail(user.email, challenge.code)
+        } catch {
+          console.error('[Login OTP] Email delivery failed.')
+          await invalidateActiveOtp(challenge.challengeId, user.id, 'LOGIN')
+          return error('EMAIL_DELIVERY_UNAVAILABLE', 'Sign-in could not be completed. Try again later.', 503)
+        }
       } catch (cause) {
         if (!(cause instanceof OtpCooldownError)) throw cause
         const activeChallenge = await db.otpChallenge.findFirst({
@@ -90,14 +96,14 @@ export async function POST(request: Request): Promise<Response> {
       userId: challengeId ? user?.id : null,
       challengeId,
       decoy: !challengeId,
-    }, CHALLENGE_LIFETIME_SECONDS)
+    }, LOGIN_CHALLENGE_LIFETIME_SECONDS)
     const jar = await cookies()
     jar.set(LOGIN_CHALLENGE_COOKIE, ticket, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      maxAge: CHALLENGE_LIFETIME_SECONDS,
+      maxAge: LOGIN_CHALLENGE_LIFETIME_SECONDS,
     })
     return json({ status: 'otp_required' })
   } catch {

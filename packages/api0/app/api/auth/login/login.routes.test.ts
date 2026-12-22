@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   db: {
     user: { findUnique: vi.fn() },
     apiKey: { findUnique: vi.fn(), updateMany: vi.fn() },
+    otpChallenge: { updateMany: vi.fn() },
   },
   hashPassword: vi.fn(),
   verifyPassword: vi.fn(),
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   verifyTicket: vi.fn(),
   hmacHash: vi.fn(),
   issueOtp: vi.fn(),
+  invalidateActiveOtp: vi.fn(),
   verifyOtp: vi.fn(),
   createSession: vi.fn(),
   consumeRateLimits: vi.fn(),
@@ -34,6 +36,7 @@ vi.mock('../../../../lib/auth/crypto', () => ({
 vi.mock('../../../../lib/auth/otp', () => ({
   OtpCooldownError: class OtpCooldownError extends Error {},
   OtpVerificationError: class OtpVerificationError extends Error {},
+  invalidateActiveOtp: mocks.invalidateActiveOtp,
   issueOtp: mocks.issueOtp,
   verifyOtp: mocks.verifyOtp,
 }))
@@ -57,6 +60,7 @@ vi.mock('next/headers', () => ({ cookies: vi.fn(async () => mocks.cookieJar) }))
 import { POST as credentials } from './credentials/route'
 import { POST as verifyLoginOtp } from './verify-otp/route'
 import { POST as apiKeyLogin, authenticateBearer } from './api-key/route'
+import { POST as resendOtp } from '../otp/resend/route'
 
 const userId = '11111111-1111-4111-8111-111111111111'
 const challengeId = '22222222-2222-4222-8222-222222222222'
@@ -80,7 +84,9 @@ beforeEach(() => {
   mocks.db.user.findUnique.mockResolvedValue(null)
   mocks.db.apiKey.findUnique.mockResolvedValue(null)
   mocks.db.apiKey.updateMany.mockResolvedValue({ count: 1 })
+  mocks.db.otpChallenge.updateMany.mockResolvedValue({ count: 1 })
   mocks.issueOtp.mockResolvedValue({ challengeId, code: '123456' })
+  mocks.invalidateActiveOtp.mockResolvedValue(undefined)
   mocks.verifyOtp.mockResolvedValue({ userId, purpose: 'LOGIN' })
   mocks.createSession.mockResolvedValue({ id: 'session-id' })
   mocks.consumeRateLimits.mockResolvedValue({ allowed: true, retryAfter: 0 })
@@ -112,6 +118,39 @@ describe('Stage 4 login routes', () => {
     expect(mocks.issueOtp).toHaveBeenCalledWith(userId, 'LOGIN')
     expect(mocks.sendOtpEmail).toHaveBeenCalledWith('person@example.com', '123456')
     expect(mocks.signTicket).toHaveBeenCalledWith(expect.objectContaining({ userId, challengeId, decoy: false }), 600)
+  })
+
+  it('does not report OTP sign-in as ready when email delivery fails', async () => {
+    mocks.db.user.findUnique.mockResolvedValue({ id: userId, email: 'person@example.com', passwordHash: 'stored', lockedUntil: null })
+    mocks.verifyPassword.mockResolvedValue(true)
+    mocks.sendOtpEmail.mockRejectedValue(new Error('provider unavailable'))
+
+    const response = await credentials(post({ email: 'person@example.com', password: 'Long-Phrase-938!Blue', turnstileToken: 'token' }))
+
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({
+      error: { code: 'EMAIL_DELIVERY_UNAVAILABLE', message: 'Sign-in could not be completed. Try again later.' },
+    })
+    expect(mocks.invalidateActiveOtp).toHaveBeenCalledWith(challengeId, userId, 'LOGIN')
+    expect(mocks.cookieJar.set).not.toHaveBeenCalled()
+  })
+
+  it('updates the signed login challenge when a replacement OTP is sent', async () => {
+    const replacementChallengeId = '33333333-3333-4333-8333-333333333333'
+    mocks.verifyTicket.mockReturnValue({ purpose: 'LOGIN', userId, challengeId, decoy: false })
+    mocks.db.user.findUnique.mockResolvedValue({
+      id: userId, email: 'person@example.com', emailVerifiedAt: new Date(),
+    })
+    mocks.issueOtp.mockResolvedValue({ challengeId: replacementChallengeId, code: '654321' })
+
+    const response = await resendOtp(post({ purpose: 'LOGIN' }))
+
+    expect(response.status).toBe(200)
+    expect(mocks.sendOtpEmail).toHaveBeenCalledWith('person@example.com', '654321')
+    expect(mocks.signTicket).toHaveBeenCalledWith({
+      purpose: 'LOGIN', userId, challengeId: replacementChallengeId, decoy: false,
+    }, 600)
+    expect(mocks.cookieJar.set).toHaveBeenCalledWith('blew_login_challenge', 'signed-ticket', expect.objectContaining({ maxAge: 600 }))
   })
 
   it('creates a session only after a valid login OTP and selects the right redirect', async () => {

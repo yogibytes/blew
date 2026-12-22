@@ -40,7 +40,10 @@ export type RequireSessionOptions = {
   allowRestricted?: boolean
   allowApiKeySession?: boolean
   requireOnboarded?: boolean
+  refreshCookie?: boolean
 }
+
+export type ValidateSessionOptions = Pick<RequireSessionOptions, 'refreshCookie'>
 
 export function getSessionCookieName(environment = process.env.NODE_ENV): string {
   return environment === 'production' ? PRODUCTION_SESSION_COOKIE_NAME : SESSION_COOKIE_NAME
@@ -108,7 +111,7 @@ export async function createSession(
   return session
 }
 
-export async function validateSession(rawToken?: string): Promise<ValidatedSession | null> {
+export async function validateSession(rawToken?: string, options: ValidateSessionOptions = {}): Promise<ValidatedSession | null> {
   const token = rawToken ?? await readSessionToken()
   if (!token || token.length > 128) return null
 
@@ -122,7 +125,7 @@ export async function validateSession(rawToken?: string): Promise<ValidatedSessi
   const now = Date.now()
   if (isSessionExpired(record, now)) {
     await db.session.deleteMany({ where: { id: record.id, tokenHash } })
-    if (rawToken === undefined) await clearSessionCookie()
+    if (rawToken === undefined && options.refreshCookie !== false) await clearSessionCookie()
     return null
   }
 
@@ -145,7 +148,7 @@ export async function validateSession(rawToken?: string): Promise<ValidatedSessi
     }
   }
 
-  await setSessionCookie(token)
+  if (options.refreshCookie !== false) await setSessionCookie(token)
   return { session: current, user: current.user, merchant: current.user.merchant }
 }
 
@@ -202,7 +205,7 @@ export function assertFreshStepUp(session: Pick<Session, 'lastStepUpAt'>, now = 
 }
 
 export async function requireSession(options: RequireSessionOptions = {}): Promise<ValidatedSession> {
-  const validated = await validateSession()
+  const validated = await validateSession(undefined, { refreshCookie: options.refreshCookie })
   if (!validated) throw new AuthError('UNAUTHENTICATED', 401)
 
   if (validated.session.authMethod === 'API_KEY' && !options.allowApiKeySession) {
