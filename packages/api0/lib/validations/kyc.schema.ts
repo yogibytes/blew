@@ -33,13 +33,43 @@ export const businessKycSchema = z.object({
   workDescription: z.string().trim().min(1).max(2000),
 }).strict()
 
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+
+function isValidSolanaAddress(address: string): boolean {
+  if (address.length < 32 || address.length > 44) return false
+
+  let decoded = BigInt(0)
+  for (const character of address) {
+    const digit = BASE58_ALPHABET.indexOf(character)
+    if (digit < 0) return false
+    decoded = decoded * BigInt(58) + BigInt(digit)
+  }
+
+  let decodedBytes = 0
+  while (decoded > BigInt(0)) {
+    decoded >>= BigInt(8)
+    decodedBytes += 1
+  }
+  const leadingZeroes = /^1*/.exec(address)?.[0].length ?? 0
+  return leadingZeroes + decodedBytes === 32
+}
+
+const walletAddressSchema = z.string().min(32).max(44).refine(isValidSolanaAddress, 'Enter a valid Solana wallet address.')
+const walletProofSchema = z.object({
+  message: z.string().min(1).max(500),
+  signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{80,100}$/),
+}).strict()
+
 const walletPayoutSchema = z.object({
   payoutType: z.literal('SOLANA_WALLET'),
-  address: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/),
-  proof: z.object({
-    message: z.string().min(1).max(500),
-    signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{80,100}$/),
-  }).strict(),
+  address: walletAddressSchema,
+  proof: walletProofSchema.optional(),
+}).strict()
+
+const verifiedWalletPayoutSchema = z.object({
+  payoutType: z.literal('SOLANA_WALLET'),
+  address: walletAddressSchema,
+  proof: walletProofSchema,
 }).strict()
 
 const bankPayoutSchema = z.object({
@@ -50,7 +80,7 @@ const bankPayoutSchema = z.object({
 }).strict()
 
 export const bankingKycSchema = z.discriminatedUnion('payoutType', [walletPayoutSchema, bankPayoutSchema])
-export const payoutChangeSchema = bankingKycSchema
+export const payoutChangeSchema = z.discriminatedUnion('payoutType', [verifiedWalletPayoutSchema, bankPayoutSchema])
 
 export type PersonalKycRequest = z.infer<ReturnType<typeof createPersonalKycSchema>>
 export type BusinessKycRequest = z.infer<typeof businessKycSchema>

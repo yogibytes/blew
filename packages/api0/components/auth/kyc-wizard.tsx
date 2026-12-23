@@ -27,6 +27,7 @@ export function KycWizard({ country, onboardingStep, initialMerchant }: { countr
   const [accountHolder, setAccountHolder] = useState('')
   const [accountNumber, setAccountNumber] = useState('')
   const [routingCode, setRoutingCode] = useState('')
+  const [walletAddress, setWalletAddress] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -69,6 +70,13 @@ export function KycWizard({ country, onboardingStep, initialMerchant }: { countr
     if (await save('/api/auth/register/kyc/banking', parsed.data, 3)) await finish()
   }
 
+  async function submitWallet(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const parsed = bankingKycSchema.safeParse({ payoutType: 'SOLANA_WALLET', address: walletAddress })
+    if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Enter a valid Solana wallet address.'); return }
+    if (await save('/api/auth/register/kyc/banking', parsed.data, 3)) await finish()
+  }
+
   async function finish() {
     setBusy(true)
     setError('')
@@ -85,7 +93,8 @@ export function KycWizard({ country, onboardingStep, initialMerchant }: { countr
   if (stage === 4 && apiKey) return <ApiKeyRevealModal apiKey={apiKey} onContinue={() => { setApiKey(''); window.location.assign('/dashboard') }} />
 
   return <section className="auth-card auth-card-wide" aria-labelledby="kyc-title">
-    <p className="auth-kicker">Account setup</p><h1 className="auth-title" id="kyc-title">Set up your business</h1><p className="auth-subtitle">A few details help us keep payments secure and route your payouts correctly.</p>
+    <p className="auth-kicker">Account setup</p>
+    <h1 className="auth-title" id="kyc-title">Set up your business</h1><p className="auth-subtitle">A few details help us keep payments secure and route your payouts correctly.</p>
     <div className="auth-progress" aria-label={`Step ${stage} of 4`}>{stages.map((label, index) => <span key={label} className={index < stage ? 'on' : ''} />)}</div>
     <p className="auth-step-label">Step {stage} of 4 · {stages[stage - 1]}</p>
     {stage === 1 && <form className="auth-stack" onSubmit={submitPersonal}>
@@ -103,15 +112,59 @@ export function KycWizard({ country, onboardingStep, initialMerchant }: { countr
       {error && <p className="auth-error" role="alert" aria-live="polite">{error}</p>}<div className="auth-grid"><button type="button" className="auth-button secondary" onClick={() => setStage(1)}>Back</button><button className="auth-button" disabled={busy}>{busy ? 'Saving…' : 'Continue'}</button></div>
     </form>}
     {stage === 3 && <div className="auth-stack">
-      <div className="auth-tabs" role="tablist" aria-label="Payout method"><button type="button" role="tab" aria-selected={payoutTab === 'wallet'} className="auth-tab" onClick={() => setPayoutTab('wallet')}>Solana wallet</button><button type="button" role="tab" aria-selected={payoutTab === 'bank'} className="auth-tab" onClick={() => setPayoutTab('bank')}>Bank account</button></div>
-      {payoutTab === 'wallet' ? <div className="auth-alert" role="status">Wallet signing is not available in this environment. Choose bank account to continue; your details will be reviewed manually.</div> : <form className="auth-stack" onSubmit={submitBank}>
-        <p className="auth-help">Bank payout details are encrypted and marked for manual review before payouts are enabled.</p>
-        <label className="auth-field"><span className="auth-label">Account holder</span><input className="auth-control" autoComplete="name" maxLength={160} required value={accountHolder} onChange={(event) => setAccountHolder(event.target.value)} /></label>
-        <label className="auth-field"><span className="auth-label">Account number</span><input className="auth-control" inputMode="numeric" autoComplete="off" maxLength={64} required value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></label>
-        <label className="auth-field"><span className="auth-label">Routing code</span><input className="auth-control" autoComplete="off" maxLength={32} required value={routingCode} onChange={(event) => setRoutingCode(event.target.value)} /></label>
-        {error && <p className="auth-error" role="alert" aria-live="polite">{error}</p>}<div className="auth-grid"><button type="button" className="auth-button secondary" onClick={() => setStage(2)}>Back</button><button className="auth-button" disabled={busy}>{busy ? 'Saving…' : 'Finish setup'}</button></div>
-      </form>}
-      {payoutTab === 'wallet' && <button type="button" className="auth-button secondary" onClick={() => setPayoutTab('bank')}>Use bank account instead</button>}
+      <div className="auth-tabs" role="tablist" aria-label="Payout method">
+        <button type="button" role="tab"
+          aria-selected={payoutTab === 'wallet'}
+          className="auth-tab"
+          onClick={
+            () => setPayoutTab('wallet')
+          }>Solana wallet
+        </button>
+
+        <button type="button"
+          role="tab" aria-selected={payoutTab === 'bank'}
+          className="auth-tab"
+          onClick={
+            () => setPayoutTab('bank')
+          }>Bank account
+        </button>
+      </div>
+      {payoutTab === 'wallet' ?
+        <form className="auth-stack" onSubmit={submitWallet}>
+          <p className="auth-help">Your Solana wallet address will be encrypted and reviewed manually before payouts are enabled.</p>
+          <label className="auth-field">
+            <span className="auth-label">Solana wallet address</span>
+            <input
+              className="auth-control"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              inputMode="text"
+              minLength={32}
+              maxLength={44}
+              pattern="[1-9A-HJ-NP-Za-km-z]{32,44}"
+              required
+              value={walletAddress}
+              onChange={(event) => setWalletAddress(event.target.value)}
+            />
+          </label>
+          {error && <p className="auth-error" role="alert" aria-live="polite">{error}</p>}
+          <div className="auth-grid">
+            <button type="button" className="auth-button secondary" onClick={() => setStage(2)}>Back</button>
+            <button className="auth-button" disabled={busy}>{busy ? 'Saving…' : 'Finish setup'}</button>
+          </div>
+        </form> :
+        <form className="auth-stack" onSubmit={submitBank}>
+          <p className="auth-help">Bank payout details are encrypted and marked for manual review before payouts are enabled.</p>
+          <label className="auth-field"><span className="auth-label">Account holder</span><input className="auth-control" autoComplete="name" maxLength={160} required value={accountHolder} onChange={(event) => setAccountHolder(event.target.value)} /></label>
+          <label className="auth-field"><span className="auth-label">Account number</span><input className="auth-control" inputMode="numeric" autoComplete="off" maxLength={64} required value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></label>
+          <label className="auth-field"><span className="auth-label">Routing code</span><input className="auth-control" autoComplete="off" maxLength={32} required value={routingCode} onChange={(event) => setRoutingCode(event.target.value)} /></label>
+          {error && <p className="auth-error" role="alert" aria-live="polite">{error}</p>}
+          <div className="auth-grid">
+            <button type="button" className="auth-button secondary" onClick={() => setStage(2)}>Back</button>
+            <button className="auth-button" disabled={busy}>{busy ? 'Saving…' : 'Finish setup'}</button>
+          </div>
+        </form>}
     </div>}
   </section>
 }

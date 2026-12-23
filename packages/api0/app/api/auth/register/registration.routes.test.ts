@@ -406,6 +406,50 @@ describe('Stage 3 registration routes', () => {
     expect(mocks.db.$transaction).toHaveBeenCalledTimes(2)
   })
 
+  it('encrypts a valid wallet address for manual review during onboarding', async () => {
+    mocks.requireSession.mockResolvedValue({
+      ...validSession,
+      user: { ...validSession.user, onboardingStep: 'KYC_BUSINESS' },
+    })
+    mocks.db.user.findUnique.mockResolvedValue({
+      emailVerifiedAt: validSession.user.emailVerifiedAt,
+      onboardedAt: null,
+      onboardingStep: 'KYC_BUSINESS',
+    })
+    mocks.db.merchant.findUnique.mockResolvedValue({
+      fullName: 'Person Example',
+      residentialAddress: { street: '1 Main Street', city: 'Austin', state: 'TX', postalCode: '78701', country: 'US' },
+      mobile: '+14155552671',
+      businessName: 'Example Co',
+      businessCategory: 'Software',
+      workDescription: 'Online payments.',
+    })
+    const address = '11111111111111111111111111111111'
+
+    const response = await updateBankingKyc(post({ payoutType: 'SOLANA_WALLET', address }))
+
+    expect(response.status).toBe(200)
+    expect(mocks.encryptJson).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'SOLANA_WALLET',
+      address,
+      verificationStatus: 'PENDING_MANUAL',
+    }))
+    expect(mocks.db.merchant.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ payoutAccountDetails: 'encrypted-payout', kycStatus: 'PENDING' }),
+    }))
+  })
+
+  it('rejects a malformed wallet address before opening a database transaction', async () => {
+    const response = await updateBankingKyc(post({
+      payoutType: 'SOLANA_WALLET',
+      address: '1'.repeat(33),
+    }))
+
+    expect(response.status).toBe(400)
+    expect(mocks.db.$transaction).not.toHaveBeenCalled()
+    expect(mocks.encryptJson).not.toHaveBeenCalled()
+  })
+
   it('verifies a signed Solana wallet ownership message', async () => {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519')
     const publicKeyDer = publicKey.export({ format: 'der', type: 'spki' })

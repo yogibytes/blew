@@ -75,6 +75,7 @@ function decodeBase58(value: string): Buffer | null {
 }
 
 function verifyWalletProof(input: WalletPayoutInput, userId: string, now = Date.now()): boolean {
+  if (!input.proof) return false
   const match = /^Blew payout wallet verification\nAccount: ([0-9a-f-]{36})\nWallet: ([1-9A-HJ-NP-Za-km-z]{32,44})\nIssued: (.+)$/.exec(input.proof.message)
   if (!match || match[1] !== userId || match[2] !== input.address) return false
 
@@ -128,10 +129,10 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = bankingKycSchema.safeParse(payload)
   if (!parsed.success) return error('INVALID_REQUEST', 'Request is invalid.', 400)
 
-  const walletVerified = parsed.data.payoutType === 'SOLANA_WALLET'
-  if (parsed.data.payoutType === 'SOLANA_WALLET' && !verifyWalletProof(parsed.data, validated.user.id)) {
+  if (parsed.data.payoutType === 'SOLANA_WALLET' && parsed.data.proof && !verifyWalletProof(parsed.data, validated.user.id)) {
     return error('PAYOUT_PROOF_INVALID', 'Payout ownership could not be verified.', 400)
   }
+  const walletVerified = parsed.data.payoutType === 'SOLANA_WALLET' && parsed.data.proof !== undefined
 
   try {
     const onboardingStep = await withDatabaseConnectionRetry(() => db.$transaction(async (tx) => {
@@ -148,7 +149,12 @@ export async function POST(request: Request): Promise<Response> {
 
       const now = new Date()
       const payoutDetails = parsed.data.payoutType === 'SOLANA_WALLET'
-        ? encryptJson({ type: 'SOLANA_WALLET', address: parsed.data.address, verificationStatus: 'VERIFIED', verifiedAt: now.toISOString() })
+        ? encryptJson({
+            type: 'SOLANA_WALLET',
+            address: parsed.data.address,
+            verificationStatus: walletVerified ? 'VERIFIED' : 'PENDING_MANUAL',
+            ...(walletVerified ? { verifiedAt: now.toISOString() } : {}),
+          })
         : encryptJson({
             type: 'BANK',
             accountHolder: parsed.data.accountHolder,

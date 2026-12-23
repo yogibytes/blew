@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { loginCredentialsSchema, apiKeyLoginSchema } from '@/lib/validations/auth.schema'
+import { Button } from "../ui/button"
+import { loginCredentialsSchema, apiKeyLoginSchema } from "../../lib/validations/auth.schema"
 import { TurnstileWidget } from './turnstile-widget'
 import { OtpVerifyForm } from './otp-verify-form'
 

@@ -49,6 +49,7 @@ async function resendForUser(user: { id: string; email: string; emailVerifiedAt:
   if (purpose === 'LOGIN' && !user.emailVerifiedAt) return null
   const challenge = await issueOtp(user.id, purpose, new Date(), { deferActivation: purpose === 'REGISTER_VERIFY' })
   try {
+    console.log("otp is",challenge.code);
     await sendOtpEmail(user.email, challenge.code)
   } catch {
     if (purpose === 'LOGIN') await invalidateActiveOtp(challenge.challengeId, user.id, purpose)
