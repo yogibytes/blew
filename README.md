@@ -24,6 +24,10 @@ corepack pnpm dev
 # Database UI: http://localhost:5555 (prisma studio)
 ```
 
+## Authentication availability
+
+Authentication is disabled by default. `/login` and `/register` show a themed coming-soon page, and `/api/auth/*` requests are blocked before reaching their handlers. Set `AUTH_ENABLED=true` only when authentication and its database are ready for production.
+
 For local widget development, omit `apiBase`; Vite proxies `/api` from `localhost:5137` to the API on `localhost:3000`, avoiding browser CORS. For a deployed merchant site that calls the API directly, set `apiBase` and configure the API's `ALLOWED_ORIGINS` environment variable with the merchant origin, for example `https://shop.example.com`.
 
 ## Wallet integration migration

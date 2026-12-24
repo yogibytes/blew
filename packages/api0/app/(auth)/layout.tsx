@@ -3,10 +3,13 @@ import Script from 'next/script'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { validateSession } from '@/lib/auth/session'
+import { authEnabled } from '@/lib/auth/availability'
 
 export default async function AuthLayout({ children }: { children: ReactNode }) {
-  const session = await validateSession().catch(() => null)
-  if (session?.user.onboardedAt) redirect('/dashboard')
+  if (authEnabled) {
+    const session = await validateSession().catch(() => null)
+    if (session?.user.onboardedAt) redirect('/dashboard')
+  }
 
   return (
     <main className="auth-shell">
@@ -20,7 +23,7 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
         <span>© {new Date().getFullYear()} Blew</span>
         <nav aria-label="Legal links"><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link></nav>
       </footer>
-      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" />
+      {authEnabled && <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" />}
       <style>{`
         .auth-shell{position:relative;isolation:isolate;display:flex;height:100svh;min-height:100svh;max-height:100svh;flex-direction:column;overflow-x:hidden;overflow-y:auto;background:#0a0a0a;color:#f5f3ea;font-family:var(--font-geist-mono),ui-monospace,monospace}
         .auth-atmosphere{position:absolute;z-index:-1;inset:0;background:linear-gradient(110deg,rgba(0,0,0,.86),rgba(0,0,0,.7)),url('/images/blew-bg-desktop.png') center/cover;filter:grayscale(1);opacity:.25;pointer-events:none}
