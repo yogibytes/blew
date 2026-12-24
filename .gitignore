@@ -49,3 +49,7 @@ prisma/migrations/
 .vercel/
 .vercel
 .env*.local
+
+# Local root-level tool configs
+/v0-cms.config.ts
+/vitest.config.ts
