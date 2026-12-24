@@ -9,17 +9,18 @@ A Solana payment widget for accepting crypto payments on any website.
 git clone https://github.com/your-username/blew.git
 cd blew
 
-# Install dependencies
-npm install
+# Install API0 dependencies
+cd packages/api0
+corepack pnpm install --frozen-lockfile
 
-# Setup database
+# Configure API0 and set up its database
 cp .env.example .env
-cd packages/api && npx prisma migrate dev
+corepack pnpm exec prisma migrate dev
 
-# Start development
-npm run dev
+# Start the frontend and API
+corepack pnpm dev
 
-# Backend: http://localhost:3000
+# App: http://localhost:3000
 # Database UI: http://localhost:5555 (prisma studio)
 ```
 
@@ -56,7 +57,8 @@ In a host application that already has Wallet Adapter configured, mount `BlewWid
 ```
 blew/
 ├── packages/
-│   ├── api/           # Next.js backend (Vercel)
+│   ├── api0/          # Next.js frontend and API
+│   ├── server/        # Server package
 │   ├── widget/        # React component (NPM)
 │   └── types/         # Shared TypeScript
 ├── solFlow/           # Documentation
@@ -67,7 +69,7 @@ blew/
 ## 🛠 Available Commands
 
 ```bash
-npm run dev              # Start all services
+npm run dev              # Start API0
 npm run build            # Build all packages
 npm run test             # Run tests
 npm run db:studio        # Open Prisma Studio

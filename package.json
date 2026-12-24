@@ -7,13 +7,13 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "cd packages/api && npm run dev",
+    "dev": "cd packages/api0 && npm run dev",
     "build": "turbo run build",
     "test": "turbo run test",
     "lint": "turbo run lint",
     "clean": "turbo run clean && rm -rf node_modules packages/*/node_modules .turbo",
-    "db:migrate": "turbo run db:migrate",
-    "db:studio": "cd packages/api && node scripts/sync-root-env.js && npx prisma studio"
+    "db:migrate": "cd packages/api0 && npx prisma migrate dev",
+    "db:studio": "cd packages/api0 && npx prisma studio"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
